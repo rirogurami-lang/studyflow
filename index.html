@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>StudyFlow | 勉強管理</title>
   <meta name="theme-color" content="#080d18">
-  <link rel="stylesheet" href="style.css?v=journal-inline-v2">
-  <style id="journal-layout-v2">
+  <link rel="stylesheet" href="style.css?v=journal-date-v3">
+  <style id="journal-layout-v3">
 /* Journal layout: prevent native iOS date input from overlapping its sibling. */
 #journalForm { min-width: 0; grid-template-columns: minmax(0, 1fr); }
 #journalForm .sf-fields {
@@ -16,7 +16,7 @@
   gap: 12px;
 }
 #journalForm .sf-fields > label { min-width: 0; grid-template-columns: minmax(0, 1fr); }
-#journalDate, #journalSubject {
+#journalForm .sf-date-shell, #journalSubject {
   display: block;
   box-sizing: border-box;
   width: 100%;
@@ -30,11 +30,56 @@
   background: #0a1220;
   color: var(--text);
 }
+/* The wrapper, not the native date input, owns the width, height and border.
+   iOS can add intrinsic padding/size to a native date control even with
+   box-sizing:border-box. Removing its box and clipping it inside a normal
+   block keeps its visible edge aligned with the subject select. */
+#journalForm .sf-date-shell {
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  overflow: hidden;
+  align-self: start;
+  justify-self: stretch;
+}
+#journalForm .sf-date-shell:focus-within {
+  border-color: var(--blue, #609bff);
+  box-shadow: 0 0 0 2px #609bff20;
+}
+#journalForm #journalDate {
+  display: block;
+  flex: 1 1 0;
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box !important;
+  width: 100% !important;
+  inline-size: 100% !important;
+  min-width: 0 !important;
+  min-inline-size: 0 !important;
+  max-width: 100% !important;
+  max-inline-size: 100% !important;
+  height: 44px !important;
+  min-height: 0 !important;
+  max-height: 44px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--text);
+  font-family: inherit;
+  font-weight: inherit;
+  text-align: left;
+  line-height: normal;
+}
 #journalDate::-webkit-date-and-time-value {
   margin: 0;
+  padding: 0;
   min-width: 0;
   text-align: left;
 }
+#journalDate::-webkit-datetime-edit { padding: 0; }
 @media (max-width: 620px), (pointer: coarse) {
   #journalForm .sf-fields {
     display: grid;
@@ -414,7 +459,7 @@
   <section class="panel">
     <div class="section-heading"><h2>日記を書く</h2><span class="target-icon">✎</span></div>
     <form id="journalForm" class="sf-form">
-      <div class="sf-fields"><label>日付<input id="journalDate" type="date" required></label><label>科目<select id="journalSubject" class="sf-select"></select></label></div>
+      <div class="sf-fields"><label>日付<span class="sf-date-shell"><input id="journalDate" type="date" required></span></label><label>科目<select id="journalSubject" class="sf-select"></select></label></div>
       <label>今日の学び<textarea id="journalText" maxlength="1000" rows="4" placeholder="理解できたこと、次にやること…"></textarea></label>
       <div class="photo-select"><input id="journalPhoto" type="file" accept="image/*" hidden><button id="choosePhoto" class="sf-secondary" type="button">＋ 写真を選ぶ（任意）</button><button id="clearPhoto" class="sf-secondary" type="button" hidden>取り消す</button><img id="photoPreview" alt="選択した写真" hidden></div>
       <button class="sf-primary" id="journalSave" type="submit">日記を保存</button><button id="cancelJournalEdit" class="sf-secondary" type="button" hidden>編集をキャンセル</button>

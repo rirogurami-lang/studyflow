@@ -1,8 +1,10 @@
-
 const $ = (id) => document.getElementById(id);
 
 const STORAGE_KEY = "studyflow-data-v2";
 const LEGACY_PREFIX = "studyflow-";
+
+const ENERGY_STATE_KEY =
+  "studyflow-energy-state";
 
 // 日付を YYYY-MM-DD 形式で作る
 function dateKey(date = new Date()) {
@@ -41,7 +43,7 @@ let saveMessage = "";
 function validDay(day) {
   return day &&
     Array.isArray(day.tasks) &&
-    Number.isFinite(day.studyMinutes) &&
+    Number.isSafeInteger(day.studyMinutes) &&
     day.studyMinutes >= 0 &&
     typeof day.goal === "string" &&
     day.tasks.every(task =>
@@ -58,7 +60,8 @@ function validRecords(value) {
   }
 
   return Object.entries(value).every(([key, day]) =>
-    /^\d{4}-\d{2}-\d{2}$/.test(key) && validDay(day)
+    /^\d{4}-\d{2}-\d{2}$/.test(key) && validDay(day) &&
+    (!day.energySessions || (Array.isArray(day.energySessions) && day.energySessions.every(id => typeof id === "string")))
   );
 }
 
@@ -145,6 +148,7 @@ function renderTasks() {
     checkbox.setAttribute("aria-label", task.name + "を完了にする");
 
     checkbox.addEventListener("change", () => {
+      if (dateKey() !== currentDate) { refreshDay(); return; }
       task.done = checkbox.checked;
       saveData();
       renderTasks();
@@ -160,7 +164,9 @@ function renderTasks() {
     deleteButton.className = "delete-button";
     deleteButton.textContent = "削除";
 
-    deleteButton.addEventListener("click", () => {
+    deleteButton.addEventListener("click", async () => {
+      if (!await askConfirm("タスクを削除しますか？", task.name, "削除する")) return;
+      if (dateKey() !== currentDate) { refreshDay(); return; }
       data.tasks = data.tasks.filter(t => t.id !== task.id);
       saveData();
       renderTasks();
@@ -182,21 +188,134 @@ function renderTasks() {
   $("emptyMessage").hidden = total > 0;
 }
 
+// =================================
+// STREAK SYSTEM
+// =================================
+
+// 日付を1日ずらす
+function shiftStudyDate(key, offset) {
+  const [year, month, day] = key.split("-").map(Number);
+  const date = new Date(year, month - 1, day, 12);
+  date.setDate(date.getDate() + offset);
+  return dateKey(date);
+}
+
+// 勉強した日か確認する
+function isStudiedDay(key) {
+  return (records[key]?.studyMinutes || 0) >= 1;
+}
+
+// 現在の連続勉強日数
+function calculateStreak() {
+  let key = currentDate;
+  let streak = 0;
+
+  if (!isStudiedDay(key)) {
+    key = shiftStudyDate(key, -1);
+  }
+
+  while (isStudiedDay(key)) {
+    streak++;
+    key = shiftStudyDate(key, -1);
+  }
+
+  return streak;
+}
+
+// 過去最高の連続勉強日数
+function calculateBestStreak() {
+  const days = Object.keys(records)
+    .filter(key =>
+      key <= currentDate && isStudiedDay(key)
+    )
+    .sort();
+
+  let best = 0;
+  let count = 0;
+  let previous = null;
+
+  for (const key of days) {
+    if (
+      previous &&
+      shiftStudyDate(previous, 1) === key
+    ) {
+      count++;
+    } else {
+      count = 1;
+    }
+
+    best = Math.max(best, count);
+    previous = key;
+  }
+
+  return best;
+}
+
+// 連続日数を画面に表示する
+function renderStreak() {
+  renderEvolution();
+
+  const streak = calculateStreak();
+  const best = calculateBestStreak();
+
+  $("streakCount").textContent = streak;
+  $("bestStreak").textContent = best;
+
+  if (isStudiedDay(currentDate)) {
+    $("streakMessage").textContent =
+      "今日の勉強達成！";
+  } else if (streak > 0) {
+    $("streakMessage").textContent =
+      "今日も自分のペースで続けよう！";
+  } else {
+    $("streakMessage").textContent =
+      "今日から始めよう！";
+  }
+
+  const week = $("streakWeek");
+  week.replaceChildren();
+
+  getLastSevenDays().forEach(day => {
+    const item = document.createElement("div");
+    item.className = "streak-day";
+
+    const label = document.createElement("span");
+    label.textContent = day.label;
+
+    const circle = document.createElement("div");
+    circle.className = "streak-circle";
+
+    if (day.minutes >= 1) {
+      circle.classList.add("active");
+      circle.textContent = "✓";
+    } else {
+      circle.textContent = "・";
+    }
+
+    item.append(label, circle);
+    week.appendChild(item);
+  });
+}
+
 // 勉強時間を画面に表示する
 function renderStudyTime() {
   $("studyHours").textContent = Math.floor(data.studyMinutes / 60);
   $("studyMinutes").textContent = data.studyMinutes % 60;
+
+  renderStreak();
 }
 
 // 今日の目標を表示する
 function renderGoal() {
   $("goalDisplay").textContent =
-    data.goal || "今日の目標を設定しよう。";
-}
+    data.goal || "今日の小さな努力が、未来を変える。";
 
+ $("deleteGoalButton").hidden = !data.goal;
+}
 // タスクを追加する
 $("taskForm").addEventListener("submit", (event) => {
   event.preventDefault();
+  refreshDay();
 
   const input = $("taskInput");
   const name = input.value.trim();
@@ -218,6 +337,7 @@ $("taskForm").addEventListener("submit", (event) => {
 // 今日の目標を設定する
 $("goalForm").addEventListener("submit", (event) => {
   event.preventDefault();
+  refreshDay();
 
   const input = $("goalInput");
   const goal = input.value.trim();
@@ -229,25 +349,110 @@ $("goalForm").addEventListener("submit", (event) => {
   input.value = "";
 });
 
+
+// 目標削除の確認画面を開く
+$("deleteGoalButton").addEventListener("click", () => {
+  $("goalModal").hidden = false;
+  $("cancelGoalDelete").focus();
+});
+
+let motivationTimer;
+
+const motivationMessages = [
+  "✨ 小さな一歩が、未来を変える。",
+  "🔥 今日の努力は、明日の自信になる。",
+  "🌱 自分のペースで成長しよう。",
+  "🚀 未来の自分に、今日の努力を届けよう。",
+  "💎 完璧じゃなくても、前進は前進。",
+  "⚡ まずは5分から始めてみよう。",
+  "🌟 昨日の自分より一歩前へ。",
+  "☕ 休憩も大切。焦らず進もう。",
+  "🎯 小さな目標から達成していこう。",
+  "🏆 今日の挑戦には意味がある。"
+];
+
+let lastMotivationIndex = -1;
+
+// キャンセルして目標を続ける
+function cancelGoalDeletion() {
+  $("goalModal").hidden = true;
+  $("deleteGoalButton").focus();
+
+ 
+let randomIndex;
+
+do {
+  randomIndex = Math.floor(
+    Math.random() * motivationMessages.length
+  );
+} while (randomIndex === lastMotivationIndex);
+
+lastMotivationIndex = randomIndex;
+
+$("motivationToast").textContent =
+  motivationMessages[randomIndex];
+
+$("motivationToast").hidden = false;
+
+
+  clearTimeout(motivationTimer);
+
+  motivationTimer = setTimeout(() => {
+    $("motivationToast").hidden = true;
+  }, 3500);
+}
+
+$("cancelGoalDelete").addEventListener("click",
+  cancelGoalDeletion
+);
+
+// Escキーでもキャンセルできる
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !$("goalModal").hidden) {
+    cancelGoalDeletion();
+  }
+});
+
+// 目標を削除する
+$("confirmGoalDelete").addEventListener("click", () => {
+  if (dateKey() !== currentDate) { $("goalModal").hidden = true; refreshDay(); return; }
+  data.goal = "";
+  saveData();
+  renderGoal();
+  renderHistory();
+
+  $("goalModal").hidden = true;
+  $("goalInput").focus();
+});
+
+
 // 勉強時間を記録する
 $("timeForm").addEventListener("submit", (event) => {
   event.preventDefault();
+  refreshDay();
 
   const input = $("minutesInput");
   const minutes = Number(input.value);
 
-  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
-    $("timeMessage").textContent = "1〜1440分の整数を入力してね。";
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440 || data.studyMinutes + minutes > 1440) {
+    $("timeMessage").textContent = "1〜1440分の整数を入力してください（1日の合計は1440分まで）。";
     return;
   }
 
-  data.studyMinutes += minutes;
-  saveData();
-  renderStudyTime();
-  renderChart();
-  renderHistory();
+ const firstStudyToday = data.studyMinutes < 1;
 
-  $("timeMessage").textContent = minutes + "分を記録したよ！";
+data.studyMinutes += minutes;
+addSubjectMinutes(data, $("manualSubject").value, minutes);
+saveData();
+renderStudyTime();
+renderChart();
+renderHistory();
+
+if (firstStudyToday) {
+  showStreakCelebration();
+}
+
+  $("timeMessage").textContent = storageAvailable ? minutes + "分を記録したよ！" : "保存できませんでした。バックアップしてください。";
   input.value = "";
 });
 
@@ -372,90 +577,6 @@ function updateBackupMessage() {
   }
 }
 
-// すべての記録をJSONファイルとして書き出す
-$("exportButton").addEventListener("click", () => {
-  const backup = {
-    app: "StudyFlow",
-    version: 2,
-    exportedAt: new Date().toISOString(),
-    records
-  };
-
-  const blob = new Blob(
-    [JSON.stringify(backup, null, 2)],
-    { type: "application/json" }
-  );
-
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "studyflow-backup-" + currentDate + ".json";
-  link.click();
-  URL.revokeObjectURL(url);
-
-  $("backupMessage").textContent = "バックアップの書き出しを開始したよ！";
-});
-
-// 読み込みボタンでファイル選択画面を開く
-$("importButton").addEventListener("click", () => {
-  $("importFile").click();
-});
-
-// JSONバックアップを読み込む
-$("importFile").addEventListener("change", async (event) => {
-  const file = event.target.files[0];
-  if (!file) return;
-
-  try {
-    const parsed = JSON.parse(await file.text());
-    const importedRecords = parsed.records;
-
-    if (!validRecords(importedRecords)) {
-      throw new Error("バックアップの形式が正しくありません。");
-    }
-
-    const confirmed = confirm(
-      "読み込むと、現在のStudyFlowの記録が置き換わります。先に今のデータを書き出すことをおすすめします。続けますか？"
-    );
-
-    if (!confirmed) return;
-
-    records = importedRecords;
-
-    if (!records[currentDate]) {
-      records[currentDate] = emptyDay();
-    }
-
-    data = records[currentDate];
-
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
-      storageAvailable = true;
-      saveMessage = "";
-    } catch (error) {
-      storageAvailable = false;
-      saveMessage = "読み込みましたが、ブラウザへの保存に失敗しました。";
-    }
-
-    renderTasks();
-    renderStudyTime();
-    renderGoal();
-    renderChart();
-    renderHistory();
-    updateBackupMessage();
-
-    if (storageAvailable) {
-      $("backupMessage").textContent = "バックアップを読み込んだよ！";
-    }
-  } catch (error) {
-    $("backupMessage").textContent =
-      "読み込めませんでした。StudyFlowのバックアップJSONか確認してね。";
-    console.warn(error);
-  } finally {
-    event.target.value = "";
-  }
-});
-
 // 最初の画面を表示する
 loadData();
 renderTasks();
@@ -464,3 +585,1599 @@ renderGoal();
 renderChart();
 renderHistory();
 updateBackupMessage();
+
+// =================================
+// EVOLUTION FLAME
+// =================================
+
+
+// =================================
+// EVOLUTION FLAME - WEBGL
+// =================================
+
+function initEvolutionFlame() {
+  const canvas = document.getElementById("flameCanvas");
+  if (!canvas) return;
+
+  canvas.width = 360;
+  canvas.height = 420;
+
+  const gl = canvas.getContext("webgl", {
+    alpha: true,
+    premultipliedAlpha: false
+  });
+
+  if (!gl) {
+    const fallback = document.createElement("div");
+    fallback.id = "flameCanvas";
+    fallback.className = "flame-fallback";
+    fallback.setAttribute("role","img");
+    fallback.setAttribute("aria-label","連続勉強日数を表す炎");
+    canvas.replaceWith(fallback);
+    return;
+  }
+
+  const vertexSource = `
+    attribute vec2 position;
+
+    void main() {
+      gl_Position = vec4(position, 0.0, 1.0);
+    }
+  `;
+
+  const fragmentSource = `
+    precision mediump float;
+
+    uniform float u_time;
+    uniform vec2 u_resolution;
+    uniform float u_hue;
+
+    float hash(vec2 p) {
+      return fract(
+        sin(dot(p, vec2(127.1, 311.7)))
+        * 43758.5453
+      );
+    }
+
+    float noise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+
+      vec2 u = f * f * (3.0 - 2.0 * f);
+
+      return mix(
+        mix(hash(i),
+            hash(i + vec2(1.0, 0.0)), u.x),
+        mix(hash(i + vec2(0.0, 1.0)),
+            hash(i + vec2(1.0, 1.0)), u.x),
+        u.y
+      );
+    }
+
+    float fbm(vec2 p) {
+      float value = 0.0;
+      float amplitude = 0.5;
+
+      for (int i = 0; i < 5; i++) {
+        value += amplitude * noise(p);
+        p = p * 2.03 + vec2(3.1, 1.7);
+        amplitude *= 0.5;
+      }
+
+      return value;
+    }
+
+    vec3 hsv(float h, float s, float v) {
+      vec3 p = abs(
+        fract(vec3(h) +
+        vec3(0.0, 0.6667, 0.3333))
+        * 6.0 - 3.0
+      );
+
+      return v * mix(
+        vec3(1.0),
+        clamp(p - 1.0, 0.0, 1.0),
+        s
+      );
+    }
+
+    void main() {
+      vec2 uv = gl_FragCoord.xy / u_resolution;
+
+      float x = (uv.x - 0.5) * 2.0;
+      float y = uv.y;
+
+      float t = u_time * 0.85;
+
+      float turbulence = fbm(
+        vec2(x * 3.5, y * 4.5 - t)
+      );
+
+      float detail = fbm(
+        vec2(
+          x * 7.0 + turbulence * 2.0,
+          y * 6.0 - t * 1.8
+        )
+      );
+
+      float bend =
+        sin(y * 6.0 + t * 1.5)
+        * y * 0.14;
+
+      float px = x + bend
+        + (turbulence - 0.5) * y * 0.65;
+
+      float height = clamp(
+        (y - 0.07) / 0.88, 0.0, 1.0
+      );
+
+      float width =
+        0.66 * pow(1.0 - height, 0.85);
+
+      width *= smoothstep(0.02, 0.20, y);
+
+      float shape = width - abs(px);
+
+      float energy = shape
+        + (turbulence - 0.5) * 0.42
+        + (detail - 0.5) * 0.18;
+
+      float base =
+        smoothstep(0.035, 0.12, y);
+
+      float top =
+        1.0 - smoothstep(0.78, 0.98, y);
+
+      float flame =
+        smoothstep(-0.035, 0.09, energy)
+        * base * top;
+
+      float heat = clamp(
+        energy * 1.9
+        + detail * 0.7
+        - y * 0.4,
+        0.0, 1.0
+      );
+
+      vec3 outer = hsv(
+        u_hue - 0.035, 1.0, 0.95
+      );
+
+      vec3 middle = hsv(
+        u_hue + 0.035, 0.95, 1.0
+      );
+
+      vec3 inner = hsv(
+        u_hue + 0.075, 0.45, 1.0
+      );
+
+      vec3 color = mix(
+        outer, middle,
+        smoothstep(0.0, 0.55, heat)
+      );
+
+      color = mix(
+        color, inner,
+        smoothstep(0.55, 0.95, heat)
+      );
+
+      float glow =
+        exp(-abs(energy) * 13.0)
+        * base * top * 0.20;
+
+      float alpha = clamp(
+        flame + glow, 0.0, 1.0
+      );
+
+      gl_FragColor = vec4(color, alpha);
+    }
+  `;
+
+  function createShader(type, source) {
+    const shader = gl.createShader(type);
+
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+
+    if (!gl.getShaderParameter(
+      shader, gl.COMPILE_STATUS
+    )) {
+      console.error(gl.getShaderInfoLog(shader));
+      gl.deleteShader(shader);
+      return null;
+    }
+
+    return shader;
+  }
+
+  const vertex = createShader(
+    gl.VERTEX_SHADER, vertexSource
+  );
+
+  const fragment = createShader(
+    gl.FRAGMENT_SHADER, fragmentSource
+  );
+
+  if (!vertex || !fragment) return;
+
+  const program = gl.createProgram();
+
+  gl.attachShader(program, vertex);
+  gl.attachShader(program, fragment);
+  gl.linkProgram(program);
+
+  if (!gl.getProgramParameter(
+    program, gl.LINK_STATUS
+  )) {
+    console.error(gl.getProgramInfoLog(program));
+    return;
+  }
+
+  gl.useProgram(program);
+
+  const buffer = gl.createBuffer();
+
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+
+  gl.bufferData(
+    gl.ARRAY_BUFFER,
+    new Float32Array([
+      -1, -1,
+       1, -1,
+      -1,  1,
+       1,  1
+    ]),
+    gl.STATIC_DRAW
+  );
+
+  const position = gl.getAttribLocation(
+    program, "position"
+  );
+
+  gl.enableVertexAttribArray(position);
+
+  gl.vertexAttribPointer(
+    position, 2, gl.FLOAT, false, 0, 0
+  );
+
+  const timeLocation = gl.getUniformLocation(
+    program, "u_time"
+  );
+
+  const resolutionLocation = gl.getUniformLocation(
+    program, "u_resolution"
+  );
+
+  const hueLocation = gl.getUniformLocation(
+    program, "u_hue"
+  );
+
+  gl.viewport(0, 0, canvas.width, canvas.height);
+
+  gl.uniform2f(
+    resolutionLocation,
+    canvas.width,
+    canvas.height
+  );
+
+  const reducedMotion = window.matchMedia(
+    "(prefers-reduced-motion: reduce)"
+  ).matches;
+
+  function animate(time) {
+    const days = Number(
+      document.getElementById("streakCount")
+        .textContent
+    ) || 0;
+
+    let hue = 0.045;
+
+    if (days >= 365) {
+      hue = 0.12;
+    } else if (days >= 100) {
+      hue = 0.77;
+    } else if (days >= 30) {
+      hue = 0.56;
+    }
+
+    gl.uniform1f(timeLocation, time / 1000);
+    gl.uniform1f(hueLocation, hue);
+
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    if (!reducedMotion) {
+      requestAnimationFrame(animate);
+    }
+  }
+
+  animate(0);
+}
+
+initEvolutionFlame();
+
+// =================================
+// STREAK CELEBRATION SYSTEM
+// =================================
+
+let flameHome = null;
+let flameNext = null;
+let celebrationTimer;
+let celebrationFocus = null;
+
+function showStreakCelebration(testDays) {
+  if (!$("streakCelebration").hidden) return;
+  const streak = testDays ?? calculateStreak();
+ $("evolutionAnnouncement").hidden = true;
+$("celebrationFlame").classList.remove("evolving");
+clearTimeout(evolutionTimer);
+  const overlay = $("streakCelebration");
+  const flame = $("flameCanvas");
+  $("celebrationTitle").textContent = "連続勉強達成！";
+
+  celebrationFocus = document.activeElement;
+
+  // WebGLの炎を達成画面に移動
+  if (flame) {
+    flameHome = flame.parentNode;
+    flameNext = flame.nextSibling;
+    $("celebrationFlame").appendChild(flame);
+  }
+
+  $("celebrationCount").textContent =
+    Math.max(0, streak - 1);
+
+  const messages = [
+    "今日の努力が、未来を変える。",
+    "小さな積み重ねが、大きな力になる。",
+    "今日も一歩、前へ進めた。",
+    "自分のペースで成長しよう。",
+    "今日の挑戦には意味がある。"
+  ];
+
+  $("celebrationMessage").textContent =
+    messages[Math.floor(Math.random() * messages.length)];
+
+  overlay.hidden = false;
+
+  renderEvolution(streak);
+$("streakCount").textContent = streak;
+ 
+$("closeCelebration").focus();
+
+  // 日数のカウントアップ
+  clearTimeout(celebrationTimer);
+
+ 
+$("celebrationCount").classList.remove("bounce");
+$("celebrationFlame").classList.remove("impact");
+
+celebrationTimer = setTimeout(() => {
+  $("celebrationCount").textContent = streak;
+
+  // 数字のバウンス
+  $("celebrationCount").classList.add("bounce");
+
+  // 炎の発光
+  $("celebrationFlame").classList.add("impact");
+  
+  playEvolution(streak);
+  // 光の衝撃波
+  const wave = document.createElement("div");
+  wave.className = "celebration-shockwave";
+
+  $("celebrationParticles").appendChild(wave);
+
+  setTimeout(() => wave.remove(), 1000);
+
+}, 900);
+
+
+  // 光の粒子を生成
+  const particles = $("celebrationParticles");
+  particles.replaceChildren();
+
+  for (let i = 0; i < 70; i++) {
+    const particle = document.createElement("div");
+
+    particle.className = "celebration-particle";
+
+    const angle = Math.random() * Math.PI * 2;
+    const distance = 100 + Math.random() * 400;
+
+    particle.style.setProperty(
+      "--x",
+      Math.cos(angle) * distance + "px"
+    );
+
+    particle.style.setProperty(
+      "--y",
+      Math.sin(angle) * distance + "px"
+    );
+
+    particle.style.animationDelay =
+      Math.random() * 0.5 + "s";
+
+    particle.style.width =
+      3 + Math.random() * 6 + "px";
+
+    particle.style.height = particle.style.width;
+
+    particles.appendChild(particle);
+  }
+}
+
+// 達成画面を閉じる
+function closeStreakCelebration() {
+  clearTimeout(celebrationTimer);
+
+  const flame = $("flameCanvas");
+
+  if (flame && flameHome) {
+    flameHome.insertBefore(flame, flameNext);
+  }
+
+  $("streakCelebration").hidden = true;
+  clearTimeout(evolutionTimer);
+$("evolutionAnnouncement").hidden = true;
+$("celebrationFlame").classList.remove("evolving");
+renderStreak();
+  $("celebrationParticles").replaceChildren();
+
+  celebrationFocus?.focus();
+}
+
+$("closeCelebration").addEventListener(
+  "click",
+  closeStreakCelebration
+);
+
+document.addEventListener("keydown", event => {
+  if (
+    event.key === "Escape" &&
+    !$("streakCelebration").hidden
+  ) {
+    closeStreakCelebration();
+  }
+});
+
+// =================================
+// STREAK EVOLUTION SYSTEM
+// =================================
+
+function renderEvolution(testDays) {
+  const days = testDays ?? calculateStreak();
+
+  let rank = "BLAZE";
+  let color = "#ff9d35";
+  let glow = "#ff6600";
+  let background = "#48200c";
+
+  if (days >= 365) {
+    rank = "LEGEND";
+    color = "#ffdf69";
+    glow = "#ffc400";
+    background = "#493509";
+
+  } else if (days >= 100) {
+    rank = "PHANTOM";
+    color = "#b76aff";
+    glow = "#9d00ff";
+    background = "#32104d";
+
+  } else if (days >= 30) {
+    rank = "AZURE";
+    color = "#38bfff";
+    glow = "#0088ff";
+    background = "#092e52";
+  }
+
+  $("streakRank").textContent = rank;
+
+  document.documentElement.style.setProperty(
+    "--evolution-color", color
+  );
+
+  document.documentElement.style.setProperty(
+    "--evolution-glow", glow
+  );
+
+  document.documentElement.style.setProperty(
+    "--evolution-bg", background
+  );
+}
+
+renderEvolution();
+
+// =================================
+// SPECIAL EVOLUTION SYSTEM
+// =================================
+
+const evolutionMilestones = {
+  30: {
+    name: "AZURE",
+    description: "覚醒の蒼炎"
+  },
+  100: {
+    name: "PHANTOM",
+    description: "幻想の紫炎"
+  },
+  365: {
+    name: "LEGEND",
+    description: "伝説の黄金炎"
+  }
+};
+
+let evolutionTimer;
+
+function playEvolution(days) {
+  const milestone = evolutionMilestones[days];
+  const announcement = $("evolutionAnnouncement");
+  const flame = $("celebrationFlame");
+
+  clearTimeout(evolutionTimer);
+
+  announcement.hidden = true;
+  flame.classList.remove("evolving");
+
+  $("celebrationTitle").textContent =
+    "連続勉強達成！";
+
+  if (!milestone) return;
+
+  $("celebrationTitle").textContent =
+    "EVOLUTION";
+
+  $("evolutionName").textContent =
+    milestone.name;
+
+  $("evolutionDescription").textContent =
+    milestone.description;
+
+  flame.classList.remove("impact");
+  flame.classList.add("evolving");
+
+  evolutionTimer = setTimeout(() => {
+    if (!$("streakCelebration").hidden) {
+      announcement.hidden = false;
+    }
+  }, 1800);
+}
+
+// APP TAB SYSTEM
+
+const navTabs = document.querySelectorAll(".nav-tab");
+const appPages = document.querySelectorAll(".app-page");
+
+function switchAppTab(tabName) {
+
+  const targetPage = document.getElementById(
+    "page-" + tabName
+  );
+
+  if (!targetPage) return;
+
+  appPages.forEach(page => {
+    page.classList.remove("active");
+    page.hidden = true;
+  });
+
+  navTabs.forEach(tab => {
+    tab.classList.remove("active");
+    tab.removeAttribute("aria-current");
+  });
+
+ targetPage.hidden = false;
+targetPage.classList.add("active");
+
+if (tabName === "focus") {
+  renderEnergyTimer();
+  renderEnergyProgress();
+}
+
+  const activeTab = document.querySelector(
+    `.nav-tab[data-tab="${tabName}"]`
+  );
+
+  if (activeTab) {
+    activeTab.classList.add("active");
+    activeTab.setAttribute("aria-current", "page");
+  }
+
+  window.scrollTo(0, 0);
+}
+
+navTabs.forEach(tab => {
+  tab.addEventListener("click", () => {
+    switchAppTab(tab.dataset.tab);
+  });
+});
+
+switchAppTab("home");
+
+// =========================
+// ENERGY CORE PARTICLES
+// =========================
+
+function initEnergyParticles() {
+
+  const canvas = $("energyParticles");
+  const core = $("energyCore");
+  const panel = $("energyPanel");
+
+  if (!canvas || !core || !panel) return;
+
+  const ctx = canvas.getContext("2d");
+
+  if (!ctx) return;
+
+  canvas.width = 600;
+  canvas.height = 600;
+
+  const particles = [];
+
+  const reducedMotion = window.matchMedia(
+    "(prefers-reduced-motion: reduce)"
+  );
+
+  for (let i = 0; i < 90; i++) {
+
+    particles.push({
+      angle: Math.random() * Math.PI * 2,
+      radius: 170 + Math.random() * 90,
+      speed: 0.001 + Math.random() * 0.003,
+      size: 0.8 + Math.random() * 2.5,
+      alpha: 0.3 + Math.random() * 0.7,
+      phase: Math.random() * Math.PI * 2
+    });
+
+  }
+
+  let energyFrame = 0;
+
+  function drawEnergyParticles() {
+
+    if ($("page-focus").hidden) {
+      requestAnimationFrame(drawEnergyParticles);
+      return;
+    }
+
+    ctx.clearRect(0, 0, 600, 600);
+
+    const rgb = getComputedStyle(panel)
+      .getPropertyValue("--energy-rgb")
+      .trim();
+
+    const paused =
+      core.classList.contains("paused") ||
+      reducedMotion.matches;
+
+    if (!paused) {
+      energyFrame += 0.008;
+    }
+
+    particles.forEach(particle => {
+
+      if (!paused) {
+        particle.angle += particle.speed;
+      }
+
+      const wave = Math.sin(
+        energyFrame + particle.phase
+      ) * 15;
+
+      const radius = particle.radius + wave;
+
+      const x = 300 +
+        Math.cos(particle.angle) * radius;
+
+      const y = 300 +
+        Math.sin(particle.angle) * radius;
+
+      const brightness =
+        particle.alpha *
+        (0.7 + Math.sin(
+          energyFrame * 2 + particle.phase
+        ) * 0.3);
+
+      // 光のにじみ
+
+      const glow = ctx.createRadialGradient(
+        x, y, 0,
+        x, y, particle.size * 5
+      );
+
+      glow.addColorStop(
+        0,
+        `rgba(${rgb}, ${brightness})`
+      );
+
+      glow.addColorStop(
+        1,
+        `rgba(${rgb}, 0)`
+      );
+
+      ctx.fillStyle = glow;
+
+      ctx.beginPath();
+      ctx.arc(
+        x, y,
+        particle.size * 5,
+        0, Math.PI * 2
+      );
+      ctx.fill();
+
+      // 粒子の中心
+
+      ctx.fillStyle =
+        `rgba(255, 255, 255, ${brightness})`;
+
+      ctx.beginPath();
+      ctx.arc(
+        x, y,
+        particle.size,
+        0, Math.PI * 2
+      );
+      ctx.fill();
+
+    });
+
+    requestAnimationFrame(drawEnergyParticles);
+
+  }
+
+  drawEnergyParticles();
+
+}
+
+initEnergyParticles();
+
+// =========================
+// ENERGY CORE TIMER SYSTEM
+// =========================
+
+const energyModes = {
+
+  focus: {
+    minutes: 25,
+    label: "FOCUS MODE",
+    color: "#b993ff",
+    glow: "#9146ff",
+    rgb: "145, 70, 255"
+  },
+
+  short: {
+    minutes: 5,
+    label: "SHORT BREAK",
+    color: "#38e8bf",
+    glow: "#00b894",
+    rgb: "0, 184, 148"
+  },
+
+  long: {
+    minutes: 15,
+    label: "LONG BREAK",
+    color: "#38bfff",
+    glow: "#0088ff",
+    rgb: "0, 136, 255"
+  }
+
+};
+
+let energyMode = "focus";
+let energyTotal = 25 * 60 * 1000;
+let energyRemaining = energyTotal;
+let energyRunning = false;
+let energyInterval = null;
+let energyEndTime = 0;
+let energySessionId = null;
+let energySubject = "未分類";
+// タイマーの表示を更新
+
+function renderEnergyTimer() {
+
+  const seconds = Math.ceil(
+    energyRemaining / 1000
+  );
+
+  const minutes = Math.floor(seconds / 60);
+  const remainder = seconds % 60;
+
+  $("energyTime").textContent =
+    String(minutes).padStart(2, "0") +
+    ":" +
+    String(remainder).padStart(2, "0");
+
+  renderEnergyProgress();
+
+  $("focusSubject").disabled = !!energySessionId && energyRemaining > 0;
+  $("energyCore").classList.toggle(
+    "paused",
+    !energyRunning &&
+    energyRemaining < energyTotal
+  );
+
+  if (energyRunning) {
+
+    $("energyStart").textContent = "Ⅱ PAUSE";
+
+  } else if (
+    energyRemaining > 0 &&
+    energyRemaining < energyTotal
+  ) {
+
+    $("energyStart").textContent = "▶ RESUME";
+
+  } else {
+
+    $("energyStart").textContent =
+      energyMode === "focus"
+        ? "▶ START FOCUS"
+        : "▶ START BREAK";
+
+  }
+
+}
+
+// タイマー終了
+
+
+
+function finishEnergyTimer() {
+
+  clearInterval(energyInterval);
+
+  energyInterval = null;
+  energyRunning = false;
+  energyRemaining = 0;
+
+  const result = recordEnergyStudy();
+
+  energySessionId = null;
+
+  renderEnergyTimer();
+
+  $("energyStart").textContent = "✓ COMPLETE";
+
+  saveEnergyState();
+  if (typeof onTimerFinished === "function") onTimerFinished(result);
+  else if (result) showFocusComplete(result);
+
+}
+
+
+// 残り時間を計算
+
+function tickEnergyTimer() {
+
+  energyRemaining = Math.max(
+    0,
+    energyEndTime - Date.now()
+  );
+
+  if (energyRemaining <= 0) {
+
+    finishEnergyTimer();
+
+  } else {
+
+    renderEnergyTimer();
+
+  }
+
+}
+
+// タイマー開始
+
+function startEnergyTimer() {
+
+  if (energyRunning) return;
+
+  if (energyRemaining <= 0) {
+    energyRemaining = energyTotal;
+  }
+
+ if (!energySessionId) {
+  energySubject = $("focusSubject").value || "未分類";
+  energySessionId =
+    Date.now() + "-" +
+    Math.random().toString(36).slice(2);
+}
+
+energyRunning = true;
+
+energyEndTime =
+  Date.now() + energyRemaining;
+
+  energyInterval = setInterval(
+    tickEnergyTimer,
+    200
+  );
+
+  renderEnergyTimer();
+
+}
+
+// 一時停止
+
+function pauseEnergyTimer() {
+
+  if (!energyRunning) return;
+
+  tickEnergyTimer();
+  if (!energyRunning) return;
+
+  clearInterval(energyInterval);
+
+  energyInterval = null;
+  energyRunning = false;
+
+  renderEnergyTimer();
+
+}
+
+// リセット
+
+function resetEnergyTimer() {
+
+  energySessionId = null;
+
+  clearInterval(energyInterval);
+
+  energyInterval = null;
+  energyRunning = false;
+
+  energyTotal =
+    energyModes[energyMode].minutes * 60 * 1000;
+
+  energyRemaining = energyTotal;
+
+  renderEnergyTimer();
+
+}
+
+// モード切り替え
+
+
+ function setEnergyMode(mode, confirmed = false) {
+
+  if (!energyModes[mode]) return;
+
+  if (mode === energyMode && !confirmed) return;
+
+  if (
+    !confirmed &&
+    (
+      energyRunning ||
+      (energyRemaining > 0 &&
+       energyRemaining < energyTotal)
+    )
+  ) {
+
+    openEnergyConfirm(mode);
+    return;
+
+  }
+
+  energyMode = mode;
+
+  const settings = energyModes[mode];
+  const panel = $("energyPanel");
+
+  panel.style.setProperty(
+    "--energy-color", settings.color
+  );
+
+  panel.style.setProperty(
+    "--energy-glow", settings.glow
+  );
+
+  panel.style.setProperty(
+    "--energy-rgb", settings.rgb
+  );
+
+  $("energyModeLabel").textContent =
+    settings.label;
+
+  document.querySelectorAll(".energy-mode")
+    .forEach(button => {
+
+      button.classList.toggle(
+        "active",
+        button.dataset.mode === mode
+      );
+
+    });
+
+  resetEnergyTimer();
+
+}
+
+// ボタン操作
+
+$("energyStart").addEventListener("click", () => {
+
+  if (energyRunning) {
+    pauseEnergyTimer();
+  } else {
+    startEnergyTimer();
+  }
+
+});
+
+$("energyReset").addEventListener("click", async () => {
+  if ((energyRunning || (energySessionId && energyRemaining > 0)) && !await askConfirm("タイマーをリセットしますか？","途中の時間は記録されません。","リセット")) return;
+  resetEnergyTimer();
+  saveEnergyState();
+
+});
+
+document.querySelectorAll(".energy-mode")
+  .forEach(button => {
+
+    button.addEventListener("click", () => {
+
+      setEnergyMode(button.dataset.mode);
+
+    });
+
+  });
+
+renderEnergyTimer();
+
+// =========================
+// ENERGY CORE SETTINGS
+// =========================
+
+const ENERGY_SETTINGS_KEY =
+  "studyflow-energy-settings";
+
+function loadEnergySettings() {
+
+  try {
+
+    const saved = JSON.parse(
+      localStorage.getItem(ENERGY_SETTINGS_KEY)
+    );
+
+    if (!saved) return;
+
+    for (const mode of ["focus", "short", "long"]) {
+
+      const value = saved[mode];
+      const max = mode === "focus" ? 120 : 60;
+
+      if (
+        Number.isInteger(value) &&
+        value >= 1 &&
+        value <= max
+      ) {
+        energyModes[mode].minutes = value;
+      }
+
+    }
+
+  } catch (error) {
+    console.warn("タイマー設定の読み込みに失敗", error);
+  }
+
+}
+
+function renderEnergySettings() {
+
+  $("focusDuration").value =
+    energyModes.focus.minutes;
+
+  $("shortDuration").value =
+    energyModes.short.minutes;
+
+  $("longDuration").value =
+    energyModes.long.minutes;
+
+}
+
+$("saveEnergySettings").addEventListener("click", () => {
+
+  const focus = Number($("focusDuration").value);
+  const short = Number($("shortDuration").value);
+  const long = Number($("longDuration").value);
+
+  if (
+    !Number.isInteger(focus) ||
+    !Number.isInteger(short) ||
+    !Number.isInteger(long) ||
+    focus < 1 || focus > 120 ||
+    short < 1 || short > 60 ||
+    long < 1 || long > 60
+  ) {
+
+    showEnergyToast("正しい時間を入力してください。");
+    return;
+
+  }
+
+  if (
+    energyRunning ||
+    (energyRemaining > 0 &&
+     energyRemaining < energyTotal)
+  ) {
+
+    showEnergyToast("タイマーをリセットしてから設定できます。");
+    return;
+
+  }
+
+ // 設定に変更がなければ何もしない
+
+if (
+  focus === energyModes.focus.minutes &&
+  short === energyModes.short.minutes &&
+  long === energyModes.long.minutes
+) {
+  return;
+}
+
+  try { localStorage.setItem(ENERGY_SETTINGS_KEY, JSON.stringify({ focus, short, long })); }
+  catch(e) { showEnergyToast("端末に設定を保存できませんでした。"); return; }
+energyModes.focus.minutes = focus;
+energyModes.short.minutes = short;
+energyModes.long.minutes = long;
+
+  resetEnergyTimer();
+
+showEnergyToast("タイマー設定を保存しました！");
+
+});
+
+loadEnergySettings();
+renderEnergySettings();
+resetEnergyTimer();
+
+// =========================
+// ENERGY CORE AUTO SAVE
+// =========================
+
+
+
+function saveEnergyState() {
+
+  try { localStorage.setItem(
+    ENERGY_STATE_KEY,
+    JSON.stringify({
+      mode: energyMode,
+      total: energyTotal,
+      remaining: energyRemaining,
+     running: energyRunning,
+endTime: energyEndTime,
+sessionId: energySessionId, subject: energySubject
+    })
+  ); } catch (e) { /* 保存不能でもタイマーは動作を継続 */ }
+
+}
+
+function restoreEnergyState() {
+
+  try {
+
+    const saved = JSON.parse(
+      localStorage.getItem(ENERGY_STATE_KEY)
+    );
+
+    if (!saved || !energyModes[saved.mode]) return;
+
+    if (
+      !Number.isFinite(saved.total) ||
+      saved.total < 60000 || saved.total > 7200000 || saved.total % 60000 !== 0 ||
+      !Number.isFinite(saved.remaining) ||
+      saved.remaining < 0 ||
+      saved.remaining > saved.total ||
+      !Number.isFinite(saved.endTime)
+    ) return;
+
+    setEnergyMode(saved.mode, true);
+
+// 開始前のタイマーは最新の設定時間を使う
+if (
+  !saved.running &&
+  saved.remaining === saved.total &&
+  !saved.sessionId
+) {
+  resetEnergyTimer();
+  saveEnergyState();
+  return;
+}
+
+energyTotal = saved.total;
+energyRemaining = saved.remaining;
+
+energySessionId = saved.sessionId || null;
+energySubject = typeof saved.subject === "string" ? saved.subject : "未分類";
+if ([...$("focusSubject").options].some(o => o.value === energySubject)) $("focusSubject").value = energySubject;
+energyEndTime = saved.endTime;
+
+    if (saved.running) {
+
+      energyRemaining = Math.min(saved.total, Math.max(0, saved.endTime - Date.now()));
+
+      if (energyRemaining > 0) {
+
+        startEnergyTimer();
+
+      } else {
+
+        finishEnergyTimer();
+
+      }
+
+    } else {
+
+      renderEnergyTimer();
+
+      if (energyRemaining === 0) {
+        $("energyStart").textContent = "✓ COMPLETE";
+      }
+
+    }
+
+  } catch (error) {
+
+    console.warn("タイマーの復元に失敗", error);
+
+  }
+
+}
+
+
+
+$("energyStart").addEventListener(
+  "click", saveEnergyState
+);
+
+$("energyReset").addEventListener(
+  "click", saveEnergyState
+);
+
+$("saveEnergySettings").addEventListener(
+  "click", saveEnergyState
+);
+
+document.querySelectorAll(".energy-mode")
+  .forEach(button => {
+
+    button.addEventListener(
+      "click", saveEnergyState
+    );
+
+  });
+
+// The absolute deadline is persisted on start/pause/reset; no polling write is needed.
+
+// Start, pause, reset, mode change and completion persist synchronously.
+
+// ENERGY CORE TOAST
+
+let energyToastTimer;
+
+function showEnergyToast(message) {
+
+  let toast = document.getElementById("energyToast");
+
+  if (!toast) {
+
+    toast = document.createElement("div");
+    toast.id = "energyToast";
+    toast.className = "energy-toast";
+    toast.setAttribute("role", "status");
+
+    toast.innerHTML = `
+      <div class="energy-toast-title">
+        ✓ SETTINGS SAVED
+      </div>
+      <div class="energy-toast-message"></div>
+    `;
+
+    document.body.appendChild(toast);
+
+  }
+
+  toast.querySelector(
+    ".energy-toast-message"
+  ).textContent = message;
+
+  clearTimeout(energyToastTimer);
+
+  toast.classList.remove("show");
+
+  void toast.offsetWidth;
+
+  toast.classList.add("show");
+
+  energyToastTimer = setTimeout(() => {
+
+    toast.classList.remove("show");
+
+  }, 3000);
+
+}
+
+// =========================
+// ENERGY SETTINGS CHANGE CHECK
+// =========================
+
+function updateEnergySaveButton() {
+
+  const focus = Number($("focusDuration").value);
+  const short = Number($("shortDuration").value);
+  const long = Number($("longDuration").value);
+
+  // 入力された時間が正しいか確認
+
+  const valid =
+    Number.isInteger(focus) &&
+    Number.isInteger(short) &&
+    Number.isInteger(long) &&
+    focus >= 1 && focus <= 120 &&
+    short >= 1 && short <= 60 &&
+    long >= 1 && long <= 60;
+
+  // 保存済みの設定と比較
+
+  const changed =
+    focus !== energyModes.focus.minutes ||
+    short !== energyModes.short.minutes ||
+    long !== energyModes.long.minutes;
+
+  // 変更がある場合だけボタンを有効化
+
+  $("saveEnergySettings").disabled =
+    !valid || !changed;
+
+}
+
+// 入力内容が変わるたびに確認
+
+[
+  "focusDuration",
+  "shortDuration",
+  "longDuration"
+].forEach(id => {
+
+  $(id).addEventListener(
+    "input",
+    updateEnergySaveButton
+  );
+
+});
+
+// 保存後にグレーアウト
+
+$("saveEnergySettings").addEventListener(
+  "click",
+  updateEnergySaveButton
+);
+
+// 初期表示
+
+updateEnergySaveButton();
+
+// =========================
+// ENERGY AUTO STUDY RECORD
+// =========================
+
+function recordEnergyStudy() {
+
+  if (energyMode !== "focus") return;
+
+  if (!energySessionId) return;
+
+  // 二重記録を防止
+  const alreadyRecorded = Object.values(records)
+    .some(day =>
+      Array.isArray(day.energySessions) &&
+      day.energySessions.includes(energySessionId)
+    );
+
+  if (alreadyRecorded) return;
+
+  const minutes = Math.round(energyTotal / 60000);
+  refreshDay();
+  const completedDay = dateKey(new Date(energyEndTime || Date.now()));
+  const day = records[completedDay] || (records[completedDay] = emptyDay());
+  const firstStudyToday = completedDay === currentDate && day.studyMinutes < 1;
+
+  // セッションの記録を準備
+  if (!Array.isArray(day.energySessions)) {
+    day.energySessions = [];
+  }
+
+  // 勉強時間とIDを記録
+  day.studyMinutes += minutes;
+  day.energySessions.push(energySessionId);
+  addSubjectMinutes(day, energySubject, minutes);
+
+  saveData();
+
+  // 各画面を更新
+ renderStudyTime();
+renderChart();
+renderHistory();
+renderEnergySessions();
+
+  return { minutes, count: day.energySessions.length,
+    firstStudyToday, saved: storageAvailable };
+
+}
+
+// =========================
+// ENERGY CONFIRM SYSTEM
+// =========================
+
+let pendingEnergyMode = null;
+let energyConfirmFocus = null;
+
+function openEnergyConfirm(mode) {
+
+  pendingEnergyMode = mode;
+  energyConfirmFocus = document.activeElement;
+
+  $("energyConfirmModal").hidden = false;
+
+  $("cancelEnergySwitch").focus();
+
+}
+
+function closeEnergyConfirm() {
+
+  $("energyConfirmModal").hidden = true;
+
+  pendingEnergyMode = null;
+
+  energyConfirmFocus?.focus();
+
+}
+
+$("cancelEnergySwitch").addEventListener(
+  "click",
+  closeEnergyConfirm
+);
+
+$("confirmEnergySwitch").addEventListener(
+  "click",
+  () => {
+
+    const mode = pendingEnergyMode;
+
+    closeEnergyConfirm();
+
+    if (mode) {
+      setEnergyMode(mode, true);
+      saveEnergyState();
+    }
+
+  }
+);
+
+document.addEventListener("keydown", event => {
+
+  if (
+    event.key === "Escape" &&
+    !$("energyConfirmModal").hidden
+  ) {
+    closeEnergyConfirm();
+  }
+
+});
+
+// =========================
+// ENERGY SESSION COUNTER
+// =========================
+
+function renderEnergySessions() {
+
+  const count = Array.isArray(data.energySessions)
+    ? data.energySessions.length
+    : 0;
+
+  // 本日の集中回数
+  $("energySessionCount").textContent = count;
+
+  // 次のセッション番号
+  $("energySession").textContent =
+    "SESSION " +
+    String(count + 1).padStart(2, "0");
+
+  // セッションドット
+  const completed =
+    count === 0 ? 0 : ((count - 1) % 4) + 1;
+
+  $("energySessionDots").textContent =
+    Array.from(
+      { length: 4 },
+      (_, i) => i < completed ? "●" : "○"
+    ).join(" ");
+
+}
+
+// FOCUS COMPLETION
+const focusComplete = document.createElement("dialog");
+focusComplete.id = "focusComplete";
+focusComplete.setAttribute("aria-labelledby", "focusCompleteTitle");
+focusComplete.innerHTML = `<div class="fc-particles" aria-hidden="true"></div>
+<div class="fc-content"><div class="fc-orb" aria-hidden="true"><span>✓</span></div>
+<p class="fc-kicker">SESSION COMPLETE</p><h2 id="focusCompleteTitle">集中完了！</h2>
+<div class="fc-minutes"><span id="fcMinutes">+0</span> <small>MIN</small></div>
+<p id="fcStatus"></p><p id="fcXP"></p><p id="fcCount"></p>
+<button id="fcBreak" type="button"></button><button id="fcClose" type="button">閉じる</button></div>`;
+document.body.appendChild(focusComplete);
+let focusCompleteResult = null;
+let focusCompleteFrame = 0;
+function showFocusComplete(result) {
+  if (focusComplete.open) return;
+  if (!$('energyConfirmModal').hidden) closeEnergyConfirm();
+  focusCompleteResult = result;
+  const mode = result.count % 4 === 0 ? 'long' : 'short';
+  $('fcXP').textContent = result.saved ? '+'+result.minutes+' XP' : '';
+  $('fcCount').textContent = `TODAY  /  ${result.count} SESSION${result.count === 1 ? '' : 'S'}`;
+  $('fcStatus').textContent = result.saved ? '勉強時間を自動記録しました' : '記録の保存に失敗しました。バックアップを確認してください。';
+  $('fcBreak').textContent = `${mode === 'long' ? '長い' : '短い'}休憩を開始する (${energyModes[mode].minutes}分)`;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const particles = focusComplete.querySelector('.fc-particles');
+  particles.replaceChildren();
+  if (!reduced) for (let i=0; i<36; i++) {
+    const dot = document.createElement('i');
+    const angle = i * Math.PI * 2 / 36;
+    const distance = 100 + Math.random()*180;
+    dot.style.setProperty('--dx', Math.cos(angle)*distance+'px');
+    dot.style.setProperty('--dy', Math.sin(angle)*distance+'px');
+    dot.style.animationDelay = Math.random()*.2+'s';
+    particles.append(dot);
+  }
+  $('fcMinutes').textContent = '+' + (reduced ? result.minutes : 0);
+  focusComplete.showModal();
+  if (!reduced) {
+    const start = performance.now();
+    function count(now) {
+      const t = Math.min(1,(now-start)/900);
+      $('fcMinutes').textContent = '+' + Math.round(result.minutes*(1-Math.pow(1-t,3)));
+      if(t<1 && focusComplete.open) focusCompleteFrame=requestAnimationFrame(count);
+    }
+    focusCompleteFrame=requestAnimationFrame(count);
+  }
+}
+function dismissFocusComplete(startBreak=false) {
+  const result = focusCompleteResult;
+  if (!result) return;
+  focusCompleteResult = null;
+  cancelAnimationFrame(focusCompleteFrame);
+  focusComplete.close();
+  if (startBreak) {
+    switchAppTab('focus');
+    setEnergyMode(result.count % 4 === 0 ? 'long' : 'short', true);
+    startEnergyTimer();
+    saveEnergyState();
+  }
+  if (result.firstStudyToday && $('streakCelebration').hidden) showStreakCelebration();
+}
+$('fcBreak').addEventListener('click',()=>dismissFocusComplete(true));
+$('fcClose').addEventListener('click',()=>dismissFocusComplete());
+focusComplete.addEventListener('cancel',event=>{event.preventDefault();dismissFocusComplete();});
+
+renderEnergySessions();
+// タイマーの初期化がすべて終わってから復元
+// State restoration runs after systems.js initializes selectors and storage.
+
+// Draw the progress ring from the actual clock, without CSS catch-up.
+function renderEnergyProgress() {
+  const remaining = energyRunning
+    ? Math.max(0, energyEndTime - Date.now())
+    : energyRemaining;
+  const progress = Math.max(0, Math.min(1, remaining / energyTotal));
+  $("energyProgressRing").style.strokeDashoffset = 829.38 * (1 - progress);
+}
+function animateEnergyProgress() {
+  if (!$('page-focus').hidden && energyRunning) renderEnergyProgress();
+  requestAnimationFrame(animateEnergyProgress);
+}
+requestAnimationFrame(animateEnergyProgress);

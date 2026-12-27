@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>StudyFlow | 勉強管理</title>
+  <meta name="theme-color" content="#080d18">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -15,16 +16,83 @@
       <div class="brand-icon">S</div>
       <span>StudyFlow</span>
     </div>
-    <span class="status"><span class="status-dot"></span> YOUR DAILY SPACE</span>
+    <span class="status"><span class="status-dot"></span> LOCAL WORKSPACE</span>
   </header>
+  
+<!-- APP NAVIGATION -->
+<nav class="app-navigation">
+
+  <button class="nav-tab active"
+          data-tab="home" type="button">
+    <span class="nav-icon">⌂</span>
+    <span>ホーム</span>
+  </button>
+
+  <button class="nav-tab"
+          data-tab="focus" type="button">
+    <span class="nav-icon">◷</span>
+    <span>集中</span>
+  </button>
+
+  <button class="nav-tab"
+          data-tab="records" type="button">
+    <span class="nav-icon">▥</span>
+    <span>記録</span>
+  </button>
+
+  <button class="nav-tab" data-tab="journal" type="button">
+    <span class="nav-icon">▤</span><span>日記</span>
+  </button>
+
+  <button class="nav-tab"
+          data-tab="achievements" type="button">
+    <span class="nav-icon">◇</span>
+    <span>実績</span>
+  </button>
+
+</nav>
 
   <main>
+   
+    <div class="app-page active" id="page-home"> 
+    
     <section class="welcome">
       <p class="eyebrow" id="todayDate">YOUR STUDY DASHBOARD</p>
       <h1>今日も一歩、<br><span>前へ進もう。</span></h1>
       <p class="subtext">小さな積み重ねが、大きな成長になる。</p>
     </section>
+<div class="home-quick">
+  <button type="button" class="quick-card" data-open-tab="focus"><span class="quick-symbol">◷</span><span><strong>集中を始める</strong><small id="quickTimer">25分の集中</small></span><span class="quick-arrow">›</span></button>
+  <button type="button" class="quick-card xp-quick" data-open-tab="achievements"><span class="quick-symbol">⚡</span><span><strong id="quickLevel">LEVEL 01</strong><small id="quickXP">0 XP</small></span><span class="quick-arrow">›</span></button>
+</div>
+<section class="streak-card">
+  <div class="streak-header">
+    <div>
+      <p class="eyebrow">DAILY STREAK</p>
+      <h2>連続勉強日数</h2>
+    </div>
 
+    <canvas id="flameCanvas"
+      width="280"
+      height="320"
+      aria-label="連続勉強日数を表す炎">
+    </canvas>
+  </div>
+
+  <div class="streak-number">
+    <span id="streakCount">0</span>
+    <span class="streak-unit">日</span>
+  </div>
+<div id="streakRank" class="streak-rank">
+  BLAZE
+</div>
+  <p id="streakMessage">今日から始めよう！</p>
+
+  <div id="streakWeek" class="streak-week"></div>
+ <p class="streak-best">
+  🏆 最高記録：<span id="bestStreak">0</span>日
+</p> 
+</section>
     <section class="stats">
       <article class="stat-card">
         <p>完了したタスク</p>
@@ -52,12 +120,17 @@
         </div>
         <span class="target-icon">◎</span>
       </div>
-      <p id="goalDisplay" class="goal-text">今日の目標を設定しよう。</p>
-      <form id="goalForm" class="inline-form">
+ <p id="goalDisplay" class="goal-text">今日の目標を設定しよう。</p> 
+ <form id="goalForm" class="inline-form">
         <input id="goalInput" type="text" maxlength="100"
           placeholder="例：英単語を30個覚える" aria-label="今日の目標">
-        <button type="submit">目標を設定</button>
-      </form>
+        <button type="submit">設定</button> 
+     </form>
+
+
+     <button type="button" id="deleteGoalButton" hidden>
+        目標を削除
+     </button>
     </section>
 
     <section class="panel">
@@ -78,6 +151,21 @@
       <p id="emptyMessage" class="empty-message">最初のタスクを追加してみよう。</p>
     </section>
 
+    <section class="panel exam-panel">
+      <div class="section-heading"><div><p class="eyebrow">COUNTDOWN</p><h2>テスト・予定</h2></div><span class="target-icon">◈</span></div>
+      <div id="examCards" class="exam-list"></div>
+      <details id="examDetails" class="sf-details"><summary>＋ 予定を追加</summary>
+        <form id="examForm" class="sf-form">
+          <label>予定の名前<input id="examName" maxlength="60" placeholder="例：期末テスト" required></label>
+          <label>日付<input id="examDate" type="date" required></label>
+          <button class="sf-primary" type="submit">追加</button>
+        </form>
+      </details>
+    </section>
+    </div>
+
+<div class="app-page" id="page-records" hidden>
+
     <section class="panel">
       <div class="section-heading">
         <div>
@@ -87,6 +175,7 @@
         <span class="clock-icon">◷</span>
       </div>
       <p class="subtext">勉強した時間を分単位で入力しよう。</p>
+      <label class="sf-label">科目<select id="manualSubject" class="sf-select" aria-label="記録する科目"></select></label>
       <form id="timeForm" class="time-form">
         <div class="time-input-wrap">
           <input id="minutesInput" type="number" min="1" max="1440"
@@ -117,6 +206,18 @@
     </section>
 
     <section class="panel">
+      <div class="section-heading"><div><p class="eyebrow">STUDY MAP</p><h2>学習カレンダー</h2></div><span class="clock-icon">▦</span></div>
+      <div class="calendar-nav"><button type="button" id="calendarPrev" aria-label="前の月">‹</button><strong id="calendarMonth"></strong><button type="button" id="calendarNext" aria-label="次の月">›</button></div>
+      <div id="calendarGrid" class="calendar-grid"></div>
+      <div id="calendarDetail" class="calendar-detail" aria-live="polite"></div>
+      <button type="button" id="editStudyRecord" class="sf-secondary calendar-edit" hidden>この日の勉強時間を修正</button>
+      <div class="heat-legend"><span>勉強時間</span><i></i><i></i><i></i><i></i><i></i><span>多い</span></div>
+    </section>
+    <section class="panel">
+      <div class="section-heading"><div><p class="eyebrow">SUBJECT BREAKDOWN</p><h2>科目別の学習時間</h2></div><select id="subjectPeriod" class="period-select" aria-label="集計期間"><option value="7">直近7日</option><option value="30">直近30日</option><option value="all">全期間</option></select></div>
+      <div id="subjectChart" class="subject-chart"></div>
+    </section>
+    <section class="panel">
       <div class="section-heading">
         <div>
           <p class="eyebrow">YOUR JOURNEY</p>
@@ -145,11 +246,291 @@
       <p id="backupMessage" class="feedback" aria-live="polite"></p>
     </section>
 
+</div>
+
+<!-- FOCUS PAGE -->
+
+<div class="app-page" id="page-focus" hidden>
+
+  <section class="energy-panel" id="energyPanel">
+
+    <p class="energy-eyebrow">STUDYFLOW / ENERGY CORE</p>
+    <h2>集中タイマー</h2>
+
+    <div class="energy-modes">
+      <button type="button" class="energy-mode active"
+              data-mode="focus">集中</button>
+
+      <button type="button" class="energy-mode"
+              data-mode="short">短い休憩</button>
+
+      <button type="button" class="energy-mode"
+              data-mode="long">長い休憩</button>
+    </div>
+
+    <label class="focus-subject">集中する科目 <select id="focusSubject" class="sf-select"></select></label>
+    <div class="energy-core" id="energyCore">
+
+      <div class="energy-aura"></div>
+      <div class="energy-ring ring-one"></div>
+      <div class="energy-ring ring-two"></div>
+      <div class="energy-ring ring-three"></div>
+      <div class="energy-ring ring-four"></div>
+
+      <canvas id="energyParticles"
+              aria-hidden="true"></canvas>
+
+      <svg class="energy-progress"
+           viewBox="0 0 300 300"
+           aria-hidden="true">
+
+        <circle class="energy-track"
+                cx="150" cy="150" r="132"/>
+
+        <circle id="energyProgressRing"
+                cx="150" cy="150" r="132"/>
+
+      </svg>
+
+      <div class="energy-center">
+        <p id="energyModeLabel">FOCUS MODE</p>
+        <div id="energyTime">25:00</div>
+        <p id="energySession">SESSION 01</p>
+      </div>
+
+    </div>
+
+    <div class="energy-controls">
+
+      <button type="button" id="energyStart">
+        ▶ START FOCUS
+      </button>
+
+      <button type="button" id="energyReset">
+        ↻
+      </button>
+
+    </div>
+
+    <div class="energy-session-panel">
+      <p>TODAY'S SESSIONS</p>
+
+      <div id="energySessionDots">
+        ○ ○ ○ ○
+      </div>
+
+      <p>
+        本日の集中回数：
+        <span id="energySessionCount">0</span>回
+      </p>
+    </div>
+
+    <details class="energy-settings">
+
+      <summary>⚙ タイマー設定</summary>
+
+      <label>
+        集中時間（分）
+        <input id="focusDuration" type="number"
+               min="1" max="120" value="25">
+      </label>
+
+      <label>
+        短い休憩（分）
+        <input id="shortDuration" type="number"
+               min="1" max="60" value="5">
+      </label>
+
+      <label>
+        長い休憩（分）
+        <input id="longDuration" type="number"
+               min="1" max="60" value="15">
+      </label>
+
+      <button type="button" id="saveEnergySettings">
+        設定を保存
+      </button>
+
+    </details>
+
+    <details class="energy-settings alarm-settings" id="alarmSettings">
+      <summary>♫ アラーム音</summary>
+      <div class="alarm-row"><label>集中終了の音<select id="focusAlarm" class="sf-select"><option value="chime">クリア（通知音）</option><option value="pulse">パルス（通知音）</option><option value="soft">ソフト（通知音）</option><option value="custom">カスタム音声</option><option value="silent">音なし</option></select></label><button type="button" class="sf-secondary" id="previewFocus">試聴</button></div>
+      <div class="alarm-row"><label>休憩終了の音<select id="breakAlarm" class="sf-select"><option value="chime">クリア（通知音）</option><option value="pulse">パルス（通知音）</option><option value="soft">ソフト（通知音）</option><option value="custom">カスタム音声</option><option value="silent">音なし</option></select></label><button type="button" class="sf-secondary" id="previewBreak">試聴</button></div>
+      <label>音量 <span id="volumeLabel">50%</span><input id="alarmVolume" type="range" min="0" max="100" value="50"></label>
+      <div class="custom-file-row"><button type="button" class="sf-secondary" id="chooseAlarm">音声・動画を選ぶ</button><button type="button" class="sf-secondary" id="removeAlarm">削除</button><button type="button" class="sf-secondary" id="stopPreview">試聴を停止</button><input id="alarmFile" type="file" accept="audio/*,video/*" hidden></div>
+      <p id="alarmFileName" class="small-note">カスタム音声は未設定</p>
+      <p class="small-note">選択したファイルはこの端末だけに保存されます。ブラウザや端末によっては、画面を閉じている間や更新直後に音が鳴らないことがあります。</p>
+      <p class="feedback" id="alarmMessage" aria-live="polite"></p>
+    </details>
+
+  </section>
+
+</div>
+
+
+<!-- JOURNAL -->
+<div class="app-page" id="page-journal" hidden>
+  <section class="welcome compact-welcome"><p class="eyebrow">YOUR STUDY JOURNAL</p><h1>今日の学びを、<br><span>残そう。</span></h1><p class="subtext">ノートや達成したことを、自分だけの記録に。</p></section>
+  <section class="panel">
+    <div class="section-heading"><h2>日記を書く</h2><span class="target-icon">✎</span></div>
+    <form id="journalForm" class="sf-form">
+      <div class="sf-fields"><label>日付<input id="journalDate" type="date" required></label><label>科目<select id="journalSubject" class="sf-select"></select></label></div>
+      <label>今日の学び<textarea id="journalText" maxlength="1000" rows="4" placeholder="理解できたこと、次にやること…"></textarea></label>
+      <div class="photo-select"><input id="journalPhoto" type="file" accept="image/*" hidden><button id="choosePhoto" class="sf-secondary" type="button">＋ 写真を選ぶ（任意）</button><button id="clearPhoto" class="sf-secondary" type="button" hidden>取り消す</button><img id="photoPreview" alt="選択した写真" hidden></div>
+      <button class="sf-primary" id="journalSave" type="submit">日記を保存</button><button id="cancelJournalEdit" class="sf-secondary" type="button" hidden>編集をキャンセル</button>
+      <p id="journalMessage" class="feedback" aria-live="polite"></p>
+    </form>
+  </section>
+  <section class="panel"><div class="section-heading"><h2>学びのアルバム</h2><span id="journalCount" class="count-badge">0 件</span></div><div id="journalList" class="journal-list"></div></section>
+  <p class="small-note">日記・写真はこのブラウザ内に保存。個人情報が写った写真は避け、必要な記録はバックアップしてね。</p>
+</div>
+
+<!-- ACHIEVEMENTS PAGE -->
+<div class="app-page" id="page-achievements" hidden>
+
+  <section class="welcome compact-welcome"><p class="eyebrow">YOUR PROGRESS</p><h1>積み重ねた<br><span>自分の証。</span></h1><p class="subtext">学習記録から成長を可視化。休んでも、これまでの努力はなくならない。</p></section>
+  <section class="level-card">
+    <div class="level-emblem"><span id="levelNumber">01</span><small>LEVEL</small></div>
+    <div class="level-info"><p class="eyebrow">TOTAL EXPERIENCE</p><h2 id="levelTitle">学びの旅人</h2><div class="level-xp"><strong id="totalXP">0</strong><span> XP</span></div><div class="xp-track" role="progressbar" aria-label="次のレベルまで" id="xpProgress"><div id="xpBar"></div></div><p id="xpRemaining" class="small-note">次のレベルまで100 XP</p></div>
+  </section>
+  <div class="achievement-metrics"><article class="stat-card"><p>累計勉強時間</p><strong id="allTime">0分</strong></article><article class="stat-card"><p>勉強した日</p><strong id="allDays">0日</strong></article><article class="stat-card"><p>集中セッション</p><strong id="allSessions">0回</strong></article></div>
+  <section class="panel"><div class="section-heading"><div><p class="eyebrow">MILESTONES</p><h2>実績・称号</h2></div><span class="count-badge" id="badgeCount">0 / 0</span></div><div id="badgeGrid" class="badge-grid"></div><p class="small-note">経験値：勉強1分＝1 XP、完了タスク1件＝10 XP。記録を修正すると反映されます。</p></section>
+
+</div>
+
     <footer>STUDYFLOW <span>·</span> BUILD YOUR FUTURE, ONE DAY AT A TIME.</footer>
   </main>
 </div>
 
 
+<div id="goalModal" class="goal-modal" hidden>
+  <div class="goal-modal-card" role="dialog"
+    aria-modal="true" aria-labelledby="modalTitle">
+
+    <div class="modal-icon">◎</div>
+
+    <h2 id="modalTitle">目標を削除しますか？</h2>
+
+    <p>目標はいつでも変えていい。<br>
+    自分のペースで、一歩ずつ進もう。</p>
+
+    <button type="button" id="cancelGoalDelete">
+      この目標を続ける →
+    </button>
+
+    <button type="button" id="confirmGoalDelete">
+      目標を削除する
+    </button>
+
+  </div>
+</div>
+
+<div id="motivationToast" role="status" hidden>
+  ✨ 小さな一歩が、未来を変える。
+</div>
+
+<!-- STREAK CELEBRATION -->
+<div id="streakCelebration" hidden>
+  <div id="celebrationParticles"></div>
+
+  <div class="celebration-content"
+       role="dialog"
+       aria-modal="true"
+       aria-labelledby="celebrationTitle">
+
+    <p class="celebration-eyebrow">
+      STREAK ACHIEVED
+    </p>
+
+    <div id="celebrationFlame"></div>
+
+    <div class="celebration-number">
+      <span id="celebrationCount">0</span>
+      <span class="celebration-unit">日</span>
+    </div>
+
+    <h2 id="celebrationTitle">連続勉強達成！</h2>
+    <div id="evolutionAnnouncement" hidden>
+  <p class="evolution-unlocked">
+    NEW RANK UNLOCKED
+  </p>
+
+  <h2 id="evolutionName">AZURE</h2>
+
+  <p id="evolutionDescription">
+    覚醒の蒼炎
+  </p>
+</div>
+    <p id="celebrationMessage">
+      今日の努力が、未来を変える。
+    </p>
+
+    <button type="button" id="closeCelebration">
+      続ける →
+    </button>
+
+  </div>
+</div>
+
+<!-- ENERGY MODE CONFIRMATION -->
+
+<div id="energyConfirmModal" hidden>
+
+  <div class="energy-confirm-box"
+       role="dialog"
+       aria-modal="true"
+       aria-labelledby="energyConfirmTitle">
+
+    <div class="energy-confirm-icon">↻</div>
+
+    <p class="energy-confirm-label">
+      SESSION INTERRUPTED
+    </p>
+
+    <h2 id="energyConfirmTitle">
+      モードを切り替えますか？
+    </h2>
+
+    <p class="energy-confirm-description">
+      現在のタイマーはリセットされます。
+      今回の時間は記録されません。
+    </p>
+
+    <div class="energy-confirm-actions">
+
+      <button type="button" id="cancelEnergySwitch">
+        現在のモードを続ける
+      </button>
+
+      <button type="button" id="confirmEnergySwitch">
+        切り替える
+      </button>
+
+    </div>
+
+  </div>
+
+</div>
+
+<dialog id="recordEditor" class="sf-dialog" aria-labelledby="recordEditorTitle">
+  <h2 id="recordEditorTitle">勉強時間を修正</h2>
+  <p id="recordEditDate"></p>
+  <form id="recordEditForm" class="sf-form">
+    <label>科目<select id="recordEditSubject" class="sf-select"></select></label>
+    <label>この科目の合計（分）<input id="recordEditMinutes" type="number" min="0" max="1440" step="1" required></label>
+    <p class="small-note">合計時間・経験値・連続日数に反映します。完了したタイマーの回数は変更しません。</p>
+    <p id="recordEditMessage" class="feedback" aria-live="polite"></p>
+    <button type="submit" class="sf-primary">修正を保存</button><button type="button" id="closeRecordEditor" class="sf-secondary">戻る</button>
+  </form>
+</dialog>
+<dialog id="sfConfirm" class="sf-dialog" aria-labelledby="sfConfirmTitle">
+  <h2 id="sfConfirmTitle">確認</h2><p id="sfConfirmText"></p>
+  <div class="sf-dialog-actions"><button type="button" id="sfCancel" class="sf-secondary">戻る</button><button type="button" id="sfAccept" class="sf-danger">続ける</button></div>
+</dialog>
+<dialog id="breakComplete" class="sf-dialog break-dialog" aria-labelledby="breakTitle"><div class="break-orb">✓</div><h2 id="breakTitle">休憩終了</h2><p>準備ができたら、次の集中を始めよう。</p><button type="button" class="sf-primary" id="nextFocus">集中モードへ</button><button type="button" class="sf-secondary" id="breakClose">閉じる</button></dialog>
+<div id="sfToast" role="status" hidden></div>
   <script src="script.js"></script>
+  <script src="systems.js"></script>
 </body>
 </html>

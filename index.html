@@ -5,91 +5,163 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>StudyFlow | 勉強管理</title>
   <meta name="theme-color" content="#080d18">
-  <link rel="stylesheet" href="style.css?v=journal-date-v3">
-  <style id="journal-layout-v3">
-/* Journal layout: prevent native iOS date input from overlapping its sibling. */
+  <link rel="stylesheet" href="style.css?v=journal-calendar-v4">
+  <style id="journal-layout-v4">
+/* StudyFlow's own journal date control: no native date input is displayed. */
 #journalForm { min-width: 0; grid-template-columns: minmax(0, 1fr); }
 #journalForm .sf-fields {
+  display: grid;
   min-width: 0;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
   gap: 12px;
 }
-#journalForm .sf-fields > label { min-width: 0; grid-template-columns: minmax(0, 1fr); }
-#journalForm .sf-date-shell, #journalSubject {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
+#journalForm .sf-fields > label,
+#journalForm .journal-date-field {
+  display: grid;
   min-width: 0;
-  max-width: 100%;
-  height: 46px;
-  min-height: 46px;
-  padding: 10px 12px;
-  border: 1px solid #31405a;
-  border-radius: 10px;
-  background: #0a1220;
-  color: var(--text);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 650;
+  color: #b5c2d9;
 }
-/* The wrapper, not the native date input, owns the width, height and border.
-   iOS can add intrinsic padding/size to a native date control even with
-   box-sizing:border-box. Removing its box and clipping it inside a normal
-   block keeps its visible edge aligned with the subject select. */
-#journalForm .sf-date-shell {
-  display: flex;
-  align-items: center;
-  padding: 0 12px;
-  overflow: hidden;
-  align-self: start;
-  justify-self: stretch;
-}
-#journalForm .sf-date-shell:focus-within {
-  border-color: var(--blue, #609bff);
-  box-shadow: 0 0 0 2px #609bff20;
-}
-#journalForm #journalDate {
-  display: block;
-  flex: 1 1 0;
+#journalDate { display: none !important; }
+#journalDateButton, #journalSubject {
   -webkit-appearance: none;
   appearance: none;
   box-sizing: border-box !important;
+  display: block;
   width: 100% !important;
-  inline-size: 100% !important;
   min-width: 0 !important;
-  min-inline-size: 0 !important;
   max-width: 100% !important;
-  max-inline-size: 100% !important;
-  height: 44px !important;
-  min-height: 0 !important;
-  max-height: 44px !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  color: var(--text);
+  height: 46px;
+  min-height: 46px;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid #31405a;
+  border-radius: 10px;
+  background-color: #0a1220;
+  color: var(--text, #edf3ff);
   font-family: inherit;
   font-weight: inherit;
   text-align: left;
-  line-height: normal;
 }
-#journalDate::-webkit-date-and-time-value {
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-  text-align: left;
+#journalDateButton {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  overflow: hidden;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.25;
+  cursor: pointer;
 }
-#journalDate::-webkit-datetime-edit { padding: 0; }
+#journalSubject {
+  /* Keep Safari's subject dropdown interaction and visible indicator. */
+  -webkit-appearance: auto;
+  appearance: auto;
+}
+#journalDateButton:focus-visible {
+  outline: 2px solid #a8bfff;
+  outline-offset: 2px;
+}
+#journalDateDisplay { white-space: nowrap; min-width: 0; }
+.journal-date-icon {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 15px;
+  height: 14px;
+  flex: 0 0 15px;
+  color: #9bb8e9;
+  border: 1.6px solid currentColor;
+  border-radius: 3px;
+  position: relative;
+}
+.journal-date-icon::after {
+  content: "";
+  position: absolute;
+  inset: 4px 0 auto;
+  border-top: 1.6px solid currentColor;
+}
 @media (max-width: 620px), (pointer: coarse) {
   #journalForm .sf-fields {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) !important;
-    gap: 12px;
+    grid-template-columns: minmax(0,1fr) !important;
   }
-  #journalDate, #journalSubject, #journalText { font-size: 16px; }
+  #journalDateButton, #journalSubject, #journalText { font-size: 16px; }
 }
+#journalDatePicker {
+  width: min(calc(100% - 28px), 420px);
+  max-width: calc(100% - 28px);
+  max-height: 88vh;
+  max-height: 88dvh;
+  box-sizing: border-box;
+  padding: 20px;
+  overflow-y: auto;
+  margin: auto;
+  border: 1px solid #425779;
+  border-radius: 22px;
+  background: linear-gradient(145deg,#192740,#10192b);
+  color: #edf3ff;
+  box-shadow: 0 24px 85px #0009;
+}
+#journalDatePicker:not([open]) { display: none; }
+#journalDatePicker::backdrop { background: #050914d9; backdrop-filter: blur(6px); }
+#journalDatePicker h2 { margin: 0 0 16px; font-size: 19px; }
+.journal-picker-nav {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 40px;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+#journalPickerMonth { text-align: center; font-size: 16px; white-space: nowrap; }
+.journal-picker-nav button, .journal-picker-day {
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0;
+  min-height: 36px;
+  border: 1px solid #344864;
+  border-radius: 9px;
+  background: #101b2d;
+  color: #e5edff;
+  font: inherit;
+  cursor: pointer;
+}
+.journal-picker-nav button { font-size: 22px; line-height: 1; }
+.journal-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(7,minmax(0,1fr));
+  gap: 4px;
+}
+.journal-picker-weekday {
+  text-align: center;
+  color: #9caccc;
+  font-size: 11px;
+  padding-bottom: 4px;
+}
+.journal-picker-day {
+  aspect-ratio: 1;
+  font-size: 13px;
+}
+.journal-picker-day[aria-current="date"] { border-color: #a9c5ff; }
+.journal-picker-day[aria-pressed="true"] {
+  background: #8eaaff;
+  border-color: #b3caff;
+  color: #101a32;
+  font-weight: 800;
+}
+.journal-picker-day:disabled, .journal-picker-nav button:disabled {
+  opacity: .32;
+  cursor: default;
+}
+.journal-picker-footer { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
+.journal-picker-footer button { min-width: 0; }
 
-  </style>
+</style>
 </head>
 <body>
 
@@ -459,7 +531,7 @@
   <section class="panel">
     <div class="section-heading"><h2>日記を書く</h2><span class="target-icon">✎</span></div>
     <form id="journalForm" class="sf-form">
-      <div class="sf-fields"><label>日付<span class="sf-date-shell"><input id="journalDate" type="date" required></span></label><label>科目<select id="journalSubject" class="sf-select"></select></label></div>
+      <div class="sf-fields"><div class="journal-date-field"><label for="journalDateButton">日付</label><button type="button" id="journalDateButton" aria-haspopup="dialog" aria-expanded="false" aria-controls="journalDatePicker"><span id="journalDateDisplay">日付を選択</span><span class="journal-date-icon" aria-hidden="true"></span></button><input id="journalDate" type="hidden"></div><label>科目<select id="journalSubject" class="sf-select"></select></label></div>
       <label>今日の学び<textarea id="journalText" maxlength="1000" rows="4" placeholder="理解できたこと、次にやること…"></textarea></label>
       <div class="photo-select"><input id="journalPhoto" type="file" accept="image/*" hidden><button id="choosePhoto" class="sf-secondary" type="button">＋ 写真を選ぶ（任意）</button><button id="clearPhoto" class="sf-secondary" type="button" hidden>取り消す</button><img id="photoPreview" alt="選択した写真" hidden></div>
       <button class="sf-primary" id="journalSave" type="submit">日記を保存</button><button id="cancelJournalEdit" class="sf-secondary" type="button" hidden>編集をキャンセル</button>
@@ -597,6 +669,19 @@
 
 </div>
 
+<dialog id="journalDatePicker" aria-labelledby="journalPickerTitle">
+  <h2 id="journalPickerTitle">日付を選択</h2>
+  <div class="journal-picker-nav">
+    <button id="journalPickerPrev" type="button" aria-label="前の月">‹</button>
+    <strong id="journalPickerMonth" aria-live="polite"></strong>
+    <button id="journalPickerNext" type="button" aria-label="次の月">›</button>
+  </div>
+  <div id="journalPickerGrid" class="journal-picker-grid"></div>
+  <div class="journal-picker-footer">
+    <button id="journalPickerCancel" class="sf-secondary" type="button">閉じる</button>
+    <button id="journalPickerToday" class="sf-primary" type="button">今日</button>
+  </div>
+</dialog>
 <dialog id="recordEditor" class="sf-dialog" aria-labelledby="recordEditorTitle">
   <h2 id="recordEditorTitle">勉強時間を修正</h2>
   <p id="recordEditDate"></p>
@@ -616,5 +701,114 @@
 <div id="sfToast" role="status" hidden></div>
   <script src="script.js?v=mobile-flame-v3"></script>
   <script src="systems.js"></script>
+<script>
+(() => {
+  "use strict";
+  // The hidden input retains the original journalDate ID and ISO value
+  // contract used by systems.js, including editing and restoring a diary.
+  const hiddenDate = document.getElementById("journalDate");
+  const openButton = document.getElementById("journalDateButton");
+  const dateDisplay = document.getElementById("journalDateDisplay");
+  const picker = document.getElementById("journalDatePicker");
+  const monthLabel = document.getElementById("journalPickerMonth");
+  const grid = document.getElementById("journalPickerGrid");
+  const prev = document.getElementById("journalPickerPrev");
+  const next = document.getElementById("journalPickerNext");
+  const weekdays = ["日","月","火","水","木","金","土"];
+  const pad = n => String(n).padStart(2, "0");
+  const key = d => d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+  const today = () => key(new Date());
+  function parseDate(value) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+    const [y,m,d] = value.split("-").map(Number);
+    const date = new Date(y, m-1, d, 12);
+    return key(date) === value ? date : null;
+  }
+  function maxDate() { return today(); }
+  const minDate = "1900-01-01";
+  const isSelectable = value => !!parseDate(value) && value >= minDate && value <= maxDate();
+  let view = new Date();
+  function syncDisplay() {
+    const value = hiddenDate.value;
+    dateDisplay.textContent = isSelectable(value) ? value.replaceAll("-", "/") : "日付を選択";
+    openButton.setAttribute("aria-label", "日記の日付："+dateDisplay.textContent+"。日付を変更");
+  }
+  function closePicker() {
+    if (picker.open) picker.close();
+    openButton.setAttribute("aria-expanded", "false");
+    openButton.focus();
+  }
+  function choose(value) {
+    if (!isSelectable(value)) return;
+    hiddenDate.value = value;
+    hiddenDate.dispatchEvent(new Event("change", {bubbles:true}));
+    syncDisplay();
+    closePicker();
+  }
+  function renderMonth(focusDate = null) {
+    const year = view.getFullYear(), month = view.getMonth();
+    const first = new Date(year, month, 1, 12), max = maxDate();
+    const monthKey = key(first).slice(0,7);
+    monthLabel.textContent = year+"年 "+(month+1)+"月";
+    prev.disabled = monthKey <= minDate.slice(0,7);
+    next.disabled = monthKey >= max.slice(0,7);
+    grid.replaceChildren();
+    for (const day of weekdays) {
+      const header = document.createElement("span");
+      header.className = "journal-picker-weekday"; header.textContent = day;
+      grid.append(header);
+    }
+    for (let i=0; i<first.getDay(); i++) {
+      const blank=document.createElement("span");
+      blank.setAttribute("aria-hidden","true");grid.append(blank);
+    }
+    const count = new Date(year, month+1, 0, 12).getDate();
+    let target = null;
+    for(let day=1;day<=count;day++) {
+      const value = year+"-"+pad(month+1)+"-"+pad(day);
+      const button=document.createElement("button");
+      button.type="button";button.className="journal-picker-day";
+      button.textContent=day;button.disabled=!isSelectable(value);
+      button.dataset.date=value;
+      button.setAttribute("aria-label",year+"年 "+(month+1)+"月 "+day+"日");
+      button.setAttribute("aria-pressed",String(value===hiddenDate.value));
+      if(value===max)button.setAttribute("aria-current","date");
+      button.addEventListener("click",()=>choose(value));
+      if(value===focusDate&&!button.disabled)target=button;
+      grid.append(button);
+    }
+    return target;
+  }
+  function openPicker() {
+    if (picker.open) return;
+    const initial = isSelectable(hiddenDate.value) ? hiddenDate.value : maxDate();
+    const date = parseDate(initial);
+    view = new Date(date.getFullYear(), date.getMonth(), 1, 12);
+    const focusTarget=renderMonth(initial);
+    picker.showModal();
+    openButton.setAttribute("aria-expanded","true");
+    focusTarget?.focus();
+  }
+  function move(delta) {
+    if ((delta<0&&prev.disabled)||(delta>0&&next.disabled))return;
+    view = new Date(view.getFullYear(),view.getMonth()+delta,1,12);
+    renderMonth();
+    // Preserve keyboard focus on the navigation button.
+    (delta<0 ? prev : next).focus();
+  }
+  openButton.addEventListener("click",openPicker);
+  prev.addEventListener("click",()=>move(-1));
+  next.addEventListener("click",()=>move(1));
+  document.getElementById("journalPickerToday").addEventListener("click",()=>choose(maxDate()));
+  document.getElementById("journalPickerCancel").addEventListener("click",closePicker);
+  picker.addEventListener("close",()=>{openButton.setAttribute("aria-expanded","false");openButton.focus();});
+  hiddenDate.addEventListener("change",syncDisplay);
+  // A hidden input's value property reflects the value attribute. This also
+  // catches programmatic date changes during diary editing, saving and cancel.
+  new MutationObserver(syncDisplay).observe(hiddenDate,{attributes:true,attributeFilter:["value"]});
+  syncDisplay();
+})();
+
+</script>
 </body>
 </html>

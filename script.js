@@ -595,18 +595,168 @@ updateBackupMessage();
 // EVOLUTION FLAME - WEBGL
 // =================================
 
+// Canvas 2D flame for phones. Work in straight RGBA, without the WebGL
+// compositor that can paint fully transparent fragments red on some devices.
+function createFlamePixelRenderer(width, height) {
+  const table = new Float32Array(128 * 128);
+  let seed = 0x42f3a1b5;
+  for (let i = 0; i < table.length; i++) {
+    seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
+    table[i] = (seed >>> 0) / 4294967296;
+  }
+
+  function noise(x, y) {
+    const ix = Math.floor(x), iy = Math.floor(y);
+    let fx = x - ix, fy = y - iy;
+    fx = fx * fx * (3 - 2 * fx);
+    fy = fy * fy * (3 - 2 * fy);
+    const a = table[(ix & 127) | ((iy & 127) << 7)];
+    const b = table[((ix + 1) & 127) | ((iy & 127) << 7)];
+    const c = table[(ix & 127) | (((iy + 1) & 127) << 7)];
+    const d = table[((ix + 1) & 127) | (((iy + 1) & 127) << 7)];
+    const lo = a + (b - a) * fx, hi = c + (d - c) * fx;
+    return lo + (hi - lo) * fy;
+  }
+  function fbm(x, y) {
+    let result = 0, amplitude = 0.5;
+    for (let k = 0; k < 5; k++) {
+      result += amplitude * noise(x, y);
+      x = x * 2.03 + 3.1;
+      y = y * 2.03 + 1.7;
+      amplitude *= 0.5;
+    }
+    return result;
+  }
+
+  const clamp = value => Math.max(0, Math.min(1, value));
+  function smooth(lo, hi, value) {
+    const t = clamp((value - lo) / (hi - lo));
+    return t * t * (3 - 2 * t);
+  }
+  function hsv(h, s, v) {
+    const channels = [5, 3, 1];
+    return channels.map(offset => {
+      const k = (offset + ((h % 1 + 1) % 1) * 6) % 6;
+      return 255 * v * (1 - s * Math.max(0, Math.min(1, k, 4 - k)));
+    });
+  }
+
+  const palette = new Uint8Array(256 * 3);
+  let lastHue = NaN;
+  function updatePalette(hue) {
+    if (lastHue === hue) return;
+    lastHue = hue;
+    const outer = hsv(hue - .035, 1, .95);
+    const middle = hsv(hue + .035, .95, 1);
+    const inner = hsv(hue + .075, .45, 1);
+    for (let i = 0; i < 256; i++) {
+      const heat = i / 255;
+      const a = smooth(0, .55, heat), b = smooth(.55, .95, heat);
+      for (let c = 0; c < 3; c++) {
+        const m = outer[c] + (middle[c] - outer[c]) * a;
+        palette[i * 3 + c] = Math.round(m + (inner[c] - m) * b);
+      }
+    }
+  }
+  // Precompute the parts of the flame that do not change with time.
+  const rows = [];
+  for (let r = 0; r < height; r++) {
+    const y = 1 - (r + .5) / height;
+    const base = smooth(.035, .12, y);
+    const top = 1 - smooth(.78, .98, y);
+    const spread = .66 * Math.pow(1 - clamp((y - .07) / .88), .85) * smooth(.02, .20, y);
+    rows.push({ y, envelope: base * top, spread });
+  }
+  const columns = [];
+  for (let c = 0; c < width; c++) {
+    const u = (c + .5) / width;
+    columns.push({ x: (u - .5) * 2, edge: smooth(.025, .10, u) * (1 - smooth(.90, .975, u)) });
+  }
+
+  // The visual algorithm mirrors the desktop flame, but every transparent
+  // pixel is explicitly written as RGBA (0,0,0,0).
+  return function render(buffer, seconds, hue) {
+    updatePalette(hue);
+    const t = seconds * .85;
+    buffer.fill(0);
+    for (let r = 0; r < height; r++) {
+      const {y, envelope, spread} = rows[r];
+      if (envelope < .002) continue;
+      const bend = Math.sin(y * 6 + t * 1.5) * y * .14;
+      for (let c = 0; c < width; c++) {
+        const { x, edge } = columns[c];
+        if (edge < .002 || Math.abs(x + bend) > spread + .55) continue;
+        const turbulence = fbm(x * 3.5, y * 4.5 - t);
+        const detail = fbm(x * 7 + turbulence * 2, y * 6 - t * 1.8);
+        const px = x + bend + (turbulence - .5) * y * .65;
+        const energy = spread - Math.abs(px) + (turbulence - .5) * .42 + (detail - .5) * .18;
+        const flame = smooth(-.035, .09, energy) * envelope;
+        const glow = Math.exp(-Math.abs(energy) * 13) * envelope * .20;
+        const a = Math.round(255 * clamp(flame + glow) * edge);
+        if (a < 2) continue;
+        const color = Math.round(255 * clamp(energy * 1.9 + detail * .7 - y * .4)) * 3;
+        const index = (r * width + c) * 4;
+        buffer[index] = palette[color];
+        buffer[index + 1] = palette[color + 1];
+        buffer[index + 2] = palette[color + 2];
+        buffer[index + 3] = a;
+      }
+    }
+  };
+}
+
+function initMobileFlame(canvas) {
+  // Rendering directly into a transparent 2D canvas bypasses WebGL on phones.
+  const ctx = canvas.getContext("2d", { alpha: true });
+  if (!ctx) return false;
+  // Low internal resolution keeps the soft flame texture and makes phone
+  // rendering inexpensive; CSS preserves the existing display size.
+  const width = 144, height = 168;
+  canvas.width = width;
+  canvas.height = height;
+  canvas.style.background = "transparent";
+  canvas.style.mixBlendMode = "normal";
+  canvas.dataset.flameRenderer = "canvas2d-v3";
+  const frame = ctx.createImageData(width, height);
+  const draw = createFlamePixelRenderer(width, height);
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let lastDraw = -Infinity, lastHue = NaN, time = 0;
+
+  function animate(now) {
+    if (!document.hidden && canvas.isConnected && canvas.getClientRects().length) {
+      const days = Number(document.getElementById("streakCount")?.textContent) || 0;
+      const hue = days >= 365 ? .12 : days >= 100 ? .77 : days >= 30 ? .56 : .045;
+      if (hue !== lastHue || (!motion.matches && now - lastDraw >= 45)) {
+        if (!motion.matches && Number.isFinite(lastDraw)) {
+          time += Math.min(0.1, Math.max(0, (now - lastDraw) / 1000));
+        }
+        draw(frame.data, time, hue);
+        ctx.putImageData(frame, 0, 0);
+        lastDraw = now;
+        lastHue = hue;
+      }
+    }
+    if (canvas.isConnected) requestAnimationFrame(animate);
+  }
+  requestAnimationFrame(animate);
+  return true;
+}
+
 function initEvolutionFlame() {
   const canvas = document.getElementById("flameCanvas");
   if (!canvas) return;
 
+  // The iPhone can composite WebGL alpha incorrectly even after a shader fix.
+  // Select 2D before requesting a WebGL context on every phone/tablet.
+  const mobile = window.matchMedia("(max-width: 680px), (pointer: coarse)").matches
+    || /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)
+    || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (mobile && initMobileFlame(canvas)) return;
+
   canvas.width = 360;
   canvas.height = 420;
-
-  // Correct transparent compositing on mobile WebGL (including Safari).
   canvas.style.backgroundColor = "transparent";
-  if (window.matchMedia("(max-width: 680px), (pointer: coarse)").matches) {
-    canvas.style.mixBlendMode = "screen";
-  }
+  canvas.dataset.flameRenderer = "webgl-v3";
 
   const gl = canvas.getContext("webgl", {
     alpha: true,
@@ -614,6 +764,7 @@ function initEvolutionFlame() {
   });
 
   if (!gl) {
+    if (initMobileFlame(canvas)) return;
     const fallback = document.createElement("div");
     fallback.id = "flameCanvas";
     fallback.className = "flame-fallback";

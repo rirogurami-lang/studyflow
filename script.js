@@ -602,9 +602,15 @@ function initEvolutionFlame() {
   canvas.width = 360;
   canvas.height = 420;
 
+  // Correct transparent compositing on mobile WebGL (including Safari).
+  canvas.style.backgroundColor = "transparent";
+  if (window.matchMedia("(max-width: 680px), (pointer: coarse)").matches) {
+    canvas.style.mixBlendMode = "screen";
+  }
+
   const gl = canvas.getContext("webgl", {
     alpha: true,
-    premultipliedAlpha: false
+    premultipliedAlpha: true
   });
 
   if (!gl) {
@@ -626,7 +632,11 @@ function initEvolutionFlame() {
   `;
 
   const fragmentSource = `
-    precision mediump float;
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
+      precision highp float;
+    #else
+      precision mediump float;
+    #endif
 
     uniform float u_time;
     uniform vec2 u_resolution;
@@ -769,7 +779,14 @@ function initEvolutionFlame() {
         flame + glow, 0.0, 1.0
       );
 
-      gl_FragColor = vec4(color, alpha);
+      // Fade the final few pixels along every canvas edge.
+      float edge = smoothstep(0.0, 0.045, uv.x)
+        * (1.0 - smoothstep(0.955, 1.0, uv.x))
+        * smoothstep(0.0, 0.035, uv.y)
+        * (1.0 - smoothstep(0.965, 1.0, uv.y));
+      alpha *= edge;
+      // RGB must also be zero wherever alpha is zero.
+      gl_FragColor = vec4(color * alpha, alpha);
     }
   `;
 

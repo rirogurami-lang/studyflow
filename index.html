@@ -5,7 +5,46 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>StudyFlow | 勉強管理</title>
   <meta name="theme-color" content="#080d18">
-  <link rel="stylesheet" href="style.css?v=journal-layout-v1">
+  <link rel="stylesheet" href="style.css?v=journal-inline-v2">
+  <style id="journal-layout-v2">
+/* Journal layout: prevent native iOS date input from overlapping its sibling. */
+#journalForm { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+#journalForm .sf-fields {
+  min-width: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+#journalForm .sf-fields > label { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+#journalDate, #journalSubject {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: 46px;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid #31405a;
+  border-radius: 10px;
+  background: #0a1220;
+  color: var(--text);
+}
+#journalDate::-webkit-date-and-time-value {
+  margin: 0;
+  min-width: 0;
+  text-align: left;
+}
+@media (max-width: 620px), (pointer: coarse) {
+  #journalForm .sf-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 12px;
+  }
+  #journalDate, #journalSubject, #journalText { font-size: 16px; }
+}
+
+  </style>
 </head>
 <body>
 
